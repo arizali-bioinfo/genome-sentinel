@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genome Sentinel · Minor Project, M.Sc. Bioinformatics, Jamia Millia Islamia</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head><body>
+
+<div class="top"><div class="in">
+  <button class="brand" id="home" title="Back to the start">
+    <span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round">
+      <path d="M6 2c0 6 12 6 12 12s-12 6-12 8" stroke="#0F7C80"/><path d="M18 2c0 6-12 6-12 12s12 6 12 8" stroke="#14213D"/></svg></span>
+    Genome Sentinel
+  </button>
+  <div class="live"><span class="dot warn" id="livedot"></span><span id="livemsg">connecting to the model…</span></div>
+</div></div>
+
+<!-- ============================== LANDING ============================== -->
+<div id="landing">
+  <section class="titleblock">
+    <div class="tb-kick">Minor Project · M.Sc. Bioinformatics</div>
+    <h1 class="tb-title">GENOME SENTINEL</h1>
+    <div class="tb-sub">An AI-Driven Adversarial Genomics Framework for Sequence Perturbation, Model Robustness and Explainable Biological Analysis</div>
+    <div class="tb-line"></div>
+    <div class="tb-people">
+      <div><small>Submitted by</small><b>Ariz Ali</b></div>
+      <div><small>Course</small><b>M.Sc. Bioinformatics</b></div>
+      <div><small>Semester</small><b>3rd</b></div>
+      <div><small>Project Supervisor</small><b>Dr. Jahiruddin</b></div>
+    </div>
+    <div class="tb-inst"><small>Department of Computer Science</small><b>JAMIA MILLIA ISLAMIA</b>New Delhi</div>
+    <a class="tb-down" href="#hero">View the project ↓</a>
+  </section>
+
+  <section class="hero" id="hero">
+    <div>
+      <span class="eyebrow">About the project</span>
+      <h1>Testing whether a DNA classifier can be trusted</h1>
+      <p class="lead">Genome Sentinel trains a machine-learning classifier on DNA sequences, freezes it, and then introduces
+        controlled biological mutations to measure how its predictions change. The framework is organised as nine components
+        in three phases, from loading the data to a final robustness verdict.</p>
+      <div class="cta">
+        <button class="btn big" data-go="1">Start with Component 1</button>
+        <button class="btn big ghost" data-go="9">Go to the verdict</button>
+      </div>
+      <div class="hero-stats">
+        <div class="hs"><div class="n" id="h-n">3,190</div><div class="l">sequences (UCI splice junction)</div></div>
+        <div class="hs"><div class="n" id="h-acc">96%</div><div class="l">test accuracy</div></div>
+        <div class="hs"><div class="n" id="h-m">15</div><div class="l">mutation types</div></div>
+      </div>
+      <span id="h-f" class="hidden"></span>
+    </div>
+    <div class="helix-wrap">
+      <canvas id="helix"></canvas>
+    </div>
+  </section>
+
+  <section class="overview">
+    <h2>Project structure: nine components in three phases</h2>
+    <p class="sub">Like a vehicle safety test: several instruments, each answering a different question about the same
+      model, in a fixed order. Click any component to open it.</p>
+    <div class="phases" id="phases"></div>
+    <div class="analogy-big">
+      <div><div class="ab-k">The big analogy</div><h3>A vehicle safety test for an AI model</h3>
+        <p>A car arrives at a test centre. It goes through the brake test, lights test, emissions test and crash test.
+        Nobody calls the garage "many tools in one": every test answers a different question about the same car, and the
+        car gets one certificate at the end. Genome Sentinel works the same way.</p></div>
+      <div class="ab-map">
+        <div><span>The car</span><b>the trained, frozen model</b></div>
+        <div><span>The tests</span><b>mutation, sensitivity scan, load sweep, attribution</b></div>
+        <div><span>The test track</span><b>the held-out DNA sequences</b></div>
+        <div><span>The certificate</span><b>the verdict and the saved report</b></div>
+      </div>
+    </div>
+    <div class="rule-box"><b>The rule that holds it together.</b> Once the model is trained it is never touched again.
+      Every experiment uses the identical model, feature procedure and feature space. Only the sequence varies,
+      which makes this a controlled experiment rather than a collection of observations.</div>
+  </section>
+</div>
+
+<!-- ================================ APP ================================ -->
+<div class="app hidden" id="app">
+  <aside class="side" id="side"></aside>
+  <main class="main">
+
+<!-- 1 · INGESTION -->
+<section class="comp" id="c1">
+  <div class="chead" data-n="01"></div>
+  <div class="grid g23">
+    <div class="card"><h3>What the ingestion layer detected</h3>
+      <p class="sub">Format, alphabet and label column are inferred automatically. Quality problems are reported, never silently fixed.</p>
+      <div id="profile"><div class="busy"><span class="spin"></span>reading the dataset…</div></div>
+    </div>
+    <div class="card"><h3>Bring your own data</h3>
+      <p class="sub">FASTA with the label in the header, or CSV/TSV with a sequence and a label column.</p>
+      <textarea id="userdata" spellcheck="false" placeholder="&gt;seq1 |DONOR&#10;ACGTACGTGGTAAGCC...&#10;&gt;seq2 |RANDOM&#10;TTGACCAGGACTTACC...&#10;&#10;or&#10;&#10;sequence,label&#10;ACGTACGT...,DONOR"></textarea>
+      <div class="row" style="margin-top:12px">
+        <div class="narrow"><button class="btn" id="loaduser">Detect &amp; train</button></div>
+        <div class="narrow"><button class="btn ghost" id="revert">Use the benchmark</button></div>
+      </div>
+      <div class="note violet"><b>Why a built-in dataset?</b> The UCI splice-junction set is the calibration weight.
+        Its biology is known (the junction sits at position 30/31), so it proves the instrument reports the right answer
+        before you point it at your own data.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · FEATURES -->
+<section class="comp" id="c2">
+  <div class="chead" data-n="02"></div>
+  <div class="card"><h3>Watch a sequence become numbers</h3>
+    <p class="sub">A window of length k slides along the sequence and every k-mer it sees is counted. Positional flags record which base sits where.</p>
+    <div id="kwin" class="kwin"></div>
+    <div class="row" style="margin-top:10px"><div class="narrow"><button class="btn ghost" id="kplay">Slide the window</button></div>
+      <div class="msg" id="kmsg"></div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Anatomy of the feature vector</h3>
+      <p class="sub">Fixed once at training time. A sequence and its mutant always land in the same coordinates.</p>
+      <div id="anat"></div>
+    </div>
+    <div class="card"><h3>Feature settings</h3>
+      <p class="sub">Changing these rebuilds the feature space and retrains every candidate model.</p>
+      <label class="fld">k-mer length · <b id="klab">4</b></label>
+      <input type="range" id="k" min="2" max="6" step="1" value="4">
+      <div class="row" style="margin:14px 0">
+        <div><label class="fld">Positional encoding</label>
+          <select id="positional"><option value="1" selected>on</option><option value="0">off</option></select></div>
+        <div><label class="fld">Candidate models</label>
+          <select id="fast"><option value="1" selected>fast set (3)</option><option value="0">full set (5)</option></select></div>
+      </div>
+      <button class="btn violet" id="retrain">Rebuild features &amp; retrain</button>
+      <div class="note amber"><b>Try this:</b> switch positional encoding off and retrain. Accuracy drops sharply,
+        because splice junctions are positional and k-mer counts alone throw that information away.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 3 · MODEL -->
+<section class="comp" id="c3">
+  <div class="chead" data-n="03"></div>
+  <div id="modelstats" class="stats" style="margin-bottom:18px"></div>
+  <div class="card"><h3>The leaderboard</h3>
+    <p class="sub">Every candidate trained on the identical feature space, ranked by cross-validated macro F1. The winner is frozen.</p>
+    <div class="lb" id="leader"><div class="busy"><span class="spin"></span>training candidates…</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Where the winner goes wrong</h3>
+      <p class="sub">Confusion matrix on the held-out test set.</p>
+      <div id="confusion"></div></div>
+    <div class="card"><h3>Full comparison</h3>
+      <p class="sub">Calibration (Brier) and ranking quality (ROC-AUC) alongside accuracy.</p>
+      <div class="scroll"><table id="comparison"></table></div></div>
+  </div>
+</section>
+
+<!-- 4 · MUTATION -->
+<section class="comp" id="c4">
+  <div class="chead" data-n="04"></div>
+  <div class="card">
+    <div class="row" style="margin-bottom:14px">
+      <div style="flex:2"><label class="fld">Sequence under test (held-out, never seen in training)</label><select id="seqpick"></select></div>
+      <div><label class="fld">Reading frame</label><select id="frame">
+        <option value="0">Frame 1</option><option value="1">Frame 2</option><option value="2">Frame 3</option></select></div>
+      <div class="narrow"><button class="btn ghost" id="resetseq">Reset</button></div>
+    </div>
+    <div class="seqbox">
+      <div id="ruler" class="ruler"></div>
+      <div id="seqview" class="seq"></div>
+      <div id="aaview" class="aarow" style="margin-top:6px"></div>
+      <div class="legend"><span><i style="background:var(--coral)"></i>substituted</span>
+        <span><i style="background:var(--violet)"></i>inserted</span>
+        <span>bottom row = translated protein</span><span style="color:var(--cyan)">click any base to change it</span></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Apply a typed mutation</h3>
+      <p class="sub">Each operator is a real class of genomic event, not random noise.</p>
+      <div class="row" style="margin-bottom:12px">
+        <div style="flex:0 0 100px"><label class="fld">Position</label><input type="number" id="mpos" value="30" min="1"></div>
+        <div><label class="fld">Mutation class</label><select id="mclass"></select></div>
+      </div>
+      <div class="row"><div class="narrow"><button class="btn coral" id="applymut">Apply mutation</button></div>
+        <div class="narrow"><button class="btn ghost" id="randmut">Random</button></div></div>
+      <div id="mutinfo"></div>
+    </div>
+    <div class="card"><h3>Did the verdict survive?</h3>
+      <p class="sub">The baseline is locked when you pick a sequence. The model never changes.</p>
+      <div class="vs"><div id="vbase" class="verdict"></div><div class="mid">→</div><div id="vmut" class="verdict"></div></div>
+      <div id="robustnums" class="stats" style="margin-top:12px"></div>
+    </div>
+  </div>
+  <div class="card"><h3>What the model saw change</h3>
+    <p class="sub">The features that moved. This is the only thing that can explain a change in the verdict.</p>
+    <div id="driftlist"><div class="empty">Apply a mutation to see which features moved.</div></div>
+  </div>
+</section>
+
+<!-- 5 · ANNOTATION -->
+<section class="comp" id="c5">
+  <div class="chead" data-n="05"></div>
+  <div class="card"><h3>The last mutation, written as a variant report</h3>
+    <p class="sub">Notation, molecular consequence and sequence context, the way a geneticist would read it.</p>
+    <div id="annot"></div>
+  </div>
+  <div class="card"><h3>Case studies with controls</h3>
+    <p class="sub">Each disease mechanism runs beside a control on the same sequence, so the contrast is what you read.</p>
+    <button class="btn violet" id="runcases" style="margin-bottom:14px">Run all three case studies</button>
+    <div class="scroll"><table id="cases"></table></div>
+  </div>
+  <div class="note coral"><b>Boundary.</b> These are synthetic variants generated to test a model. The proxy score is a
+    transparent sequence-level heuristic, not a clinical pathogenicity prediction. Not for diagnostic use.</div>
+</section>
+
+<!-- 6 · ROBUSTNESS -->
+<section class="comp" id="c6">
+  <div class="chead" data-n="06"></div>
+  <div class="card"><h3>Mutation-tolerance score</h3>
+    <p class="sub">80 random loads of 2 mutations per 100 bases on the selected sequence. How often does the call hold?</p>
+    <div class="row"><div class="narrow"><button class="btn violet" id="runtol">Measure tolerance</button></div></div>
+    <div id="tolout"></div>
+  </div>
+  <div class="card"><h3>Sensitivity versus biological constraint</h3>
+    <p class="sub">Every position mutated to every alternative, laid over how conserved that position is in the dataset.
+      If the two line up, the model learned biology.</p>
+    <div class="row" style="margin-bottom:12px"><div class="narrow"><button class="btn violet" id="runscan">Run positional scan</button></div>
+      <div class="msg" id="scanmsg"></div></div>
+    <div id="scanfig"></div><div id="scanverdict"></div>
+  </div>
+  <div class="card"><h3>Dose–response: how much damage until it breaks?</h3>
+    <p class="sub">Accuracy across the held-out set as the mutation load rises.</p>
+    <div class="row" style="margin-bottom:12px">
+      <div style="flex:0 0 220px"><label class="fld">Acceptable floor · <b id="florlab">70</b>%</label>
+        <input type="range" id="floor" min="40" max="90" step="5" value="70"></div>
+      <div class="narrow"><button class="btn violet" id="rundose">Run load sweep</button></div>
+      <div class="msg" id="dosemsg"></div></div>
+    <div id="dosefig"></div>
+  </div>
+  <div class="card"><h3>Which kinds of mutation break it?</h3>
+    <p class="sub">Every mutation class applied at random positions across held-out sequences.</p>
+    <button class="btn violet" id="runclass" style="margin-bottom:12px">Run class comparison</button>
+    <div id="classfig"></div>
+    <div class="note"><b>Read the silent row first.</b> A silent substitution leaves the protein identical, so any flip it
+      causes means the model reacts to nucleotide letters rather than to biological consequence.</div>
+  </div>
+</section>
+
+<!-- 7 · EXPLAINABILITY -->
+<section class="comp" id="c7">
+  <div class="chead" data-n="07"></div>
+  <div class="card"><h3>What the model relies on</h3>
+    <p class="sub">Feature importance read straight out of the frozen model.</p>
+    <div id="impfig"><div class="busy"><span class="spin"></span>reading the model…</div></div></div>
+  <div class="card"><h3>Importance mapped back onto the DNA</h3>
+    <p class="sub">Each k-mer's weight spread across the bases it covers, then summed per position.</p>
+    <div id="attrfig"></div></div>
+  <div class="card"><h3>The smallest change that flips the verdict</h3>
+    <p class="sub">A greedy counterfactual search on the selected sequence.</p>
+    <button class="btn violet" id="runcf" style="margin-bottom:12px">Find the minimal flip</button>
+    <div id="cfout"></div></div>
+</section>
+
+<!-- 8 · REPORT -->
+<section class="comp" id="c8">
+  <div class="chead" data-n="08"></div>
+  <div class="card"><h3>Experiment record</h3>
+    <p class="sub">Dataset profile, model card, mutation log, metrics and seeds. Enough to regenerate every number. Saved to <code>reports/</code>.</p>
+    <div class="row" style="margin-bottom:12px">
+      <div class="narrow"><button class="btn" id="mkreport">Build &amp; save the record</button></div>
+      <div class="narrow"><button class="btn ghost" id="dljson" disabled>Download JSON</button></div>
+      <div class="narrow"><button class="btn ghost" id="dlmd" disabled>Download Markdown</button></div>
+    </div>
+    <div id="repout"></div>
+  </div>
+</section>
+
+<!-- 9 · VERDICT -->
+<section class="comp" id="c9">
+  <div class="chead" data-n="09"></div>
+  <div class="card">
+    <div class="trust">
+      <div id="gauge"></div>
+      <div><div class="headline" id="headline">Run the inspection to get a verdict.</div>
+        <p style="color:var(--mut)" id="subline">Each check below comes from one component. Run the missing ones individually, or let the audit run them all.</p>
+        <div class="row" style="margin-top:16px"><div class="narrow"><button class="btn big" id="runall">Run the full audit</button></div>
+          <div class="msg" id="allmsg"></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="card"><h3>The checks</h3><p class="sub">One line per question the inspection asks about this model.</p>
+    <div class="checks" id="checks"></div></div>
+</section>
+
+    <div class="stepnav" id="stepnav"></div>
+  </main>
+</div>
+
+<footer><b style="color:var(--ink2)">Genome Sentinel</b> · M.Sc. Bioinformatics minor project · Ariz Ali · Department of Computer Science, Jamia Millia Islamia, New Delhi<br>
+Research and teaching use only. Simulated variants are synthetic; nothing here is suitable for clinical interpretation.</footer>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body></html>

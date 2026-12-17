@@ -1,0 +1,334 @@
+"""Flask application: the Genome Sentinel dashboard and its JSON API."""
+from __future__ import annotations
+
+import threading
+import traceback
+from pathlib import Path
+from typing import Any
+
+from flask import Blueprint, Flask, jsonify, render_template, request
+
+from . import __version__
+from .annotation import CASE_STUDIES, annotate, positional_information_content
+from .explain import Explainer
+from .ingestion import Dataset, load_dataset
+from .models import ModelRegistry
+from .mutations import MUTATION_CLASSES, MutationEngine, translate_seq
+from .report import build_report, render_markdown, save_report
+from .robustness import RobustnessEngine
+
+api = Blueprint("api", __name__, url_prefix="/api")
+_LOCK = threading.Lock()
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DATA = ROOT / "data" / "splice_junction.csv"
+
+
+class AppState:
+    """Everything the dashboard needs, held in one place."""
+
+    def __init__(self) -> None:
+        self.dataset: Dataset | None = None
+        self.registry: ModelRegistry | None = None
+        self.model = None
+        self.explainer: Explainer | None = None
+        self.robust: RobustnessEngine | None = None
+        self.engine = MutationEngine(2026)
+        self.info_content: list[float] = []
+        self.config = {"k": 4, "positional": True, "fast": True}
+        self.mutation_log: list[dict] = []
+
+    # ------------------------------------------------------------ lifecycle
+    def load(self, path: str | Path | None = None, text: str | None = None,
+             name: str = "") -> dict:
+        ds = load_dataset(name or str(path or DEFAULT_DATA), text=text)
+        if ds.profile.n_classes < 2:
+            raise ValueError("At least two classes are needed for supervised training.")
+        self.dataset = ds
+        self.info_content = positional_information_content(ds.sequences)
+        self.mutation_log.clear()
+        return ds.profile.to_dict()
+
+    def train(self, k: int | None = None, positional: bool | None = None,
+              fast: bool | None = None) -> dict:
+        if self.dataset is None:
+            self.load()
+        if k is not None:
+            self.config["k"] = int(k)
+        if positional is not None:
+            self.config["positional"] = bool(positional)
+        if fast is not None:
+            self.config["fast"] = bool(fast)
+        reg = ModelRegistry(self.dataset, k=self.config["k"],
+                            use_positional=self.config["positional"],
+                            fast=self.config["fast"])
+        reg.train_all()
+        self.registry = reg
+        self.model = reg.best()
+        self.explainer = Explainer(self.model)
+        self.robust = RobustnessEngine(self.model)
+        return {"comparison": reg.comparison_table(),
+                "selected": self.model.name,
+                "card": self.model.card(),
+                "config": self.config}
+
+    def ensure(self) -> None:
+        if self.model is None:
+            self.train()
+
+    def test_sequences(self, n: int = 60) -> list[dict]:
+        self.ensure()
+        out = []
+        for i in list(self.registry.te_idx)[:n]:
+            out.append({"index": int(i), "id": self.dataset.ids[i],
+                        "label": self.dataset.labels[i],
+                        "sequence": self.dataset.sequences[i]})
+        return out
+
+
+STATE = AppState()
+
+
+def _fail(e: Exception):
+    return jsonify({"ok": False, "error": str(e),
+                    "trace": traceback.format_exc(limit=3)}), 400
+
+
+# ----------------------------------------------------------------- endpoints
+@api.get("/health")
+def health():
+    return jsonify({"ok": True, "version": __version__,
+                    "model_ready": STATE.model is not None})
+
+
+@api.get("/mutation-classes")
+def mutation_classes():
+    return jsonify({"ok": True, "classes": MUTATION_CLASSES,
+                    "case_studies": CASE_STUDIES})
+
+
+@api.get("/dataset")
+def dataset():
+    try:
+        if STATE.dataset is None:
+            STATE.load()
+        return jsonify({"ok": True, "profile": STATE.dataset.profile.to_dict(),
+                        "information_content": STATE.info_content})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/dataset/upload")
+def upload():
+    try:
+        body = request.get_json(force=True) or {}
+        text = (body.get("text") or "").strip()
+        if not text:
+            raise ValueError("No data supplied.")
+        with _LOCK:
+            profile = STATE.load(text=text, name=body.get("name", "pasted input"))
+            result = STATE.train()
+        return jsonify({"ok": True, "profile": profile, **result,
+                        "information_content": STATE.info_content})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/dataset/reset")
+def reset():
+    try:
+        with _LOCK:
+            profile = STATE.load(DEFAULT_DATA)
+            result = STATE.train()
+        return jsonify({"ok": True, "profile": profile, **result,
+                        "information_content": STATE.info_content})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/train")
+def train():
+    try:
+        body = request.get_json(silent=True) or {}
+        with _LOCK:
+            result = STATE.train(k=body.get("k"), positional=body.get("positional"),
+                                 fast=body.get("fast"))
+        return jsonify({"ok": True, **result})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.get("/sequences")
+def sequences():
+    try:
+        return jsonify({"ok": True, "sequences": STATE.test_sequences(
+            int(request.args.get("n", 60)))})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/predict")
+def predict():
+    try:
+        STATE.ensure()
+        seq = (request.get_json(force=True) or {}).get("sequence", "").upper()
+        if not seq:
+            raise ValueError("No sequence supplied.")
+        cls, conf, probs = STATE.model.predict_seq(seq)
+        frame = int((request.get_json(force=True) or {}).get("frame", 0))
+        return jsonify({"ok": True, "predicted_class": cls, "confidence": conf,
+                        "probabilities": dict(zip(STATE.model.classes,
+                                                  [float(p) for p in probs])),
+                        "protein": translate_seq(seq, frame),
+                        "length": len(seq)})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/mutate")
+def mutate():
+    try:
+        STATE.ensure()
+        b = request.get_json(force=True) or {}
+        seq = b.get("sequence", "").upper()
+        cls = b.get("mutation_class", "transition")
+        pos = int(b.get("position", 0))
+        frame = int(b.get("frame", 0))
+        opts = b.get("options") or {}
+        seed = b.get("seed")
+        if seed is not None:
+            STATE.engine.reseed(int(seed))
+        rec = STATE.engine.apply(seq, cls, position=pos, frame=frame, **opts)
+        if rec.failed:
+            return jsonify({"ok": False, "error": rec.reason})
+        cmp_ = STATE.robust.compare(rec.original, rec.mutated)
+        ann = annotate(rec, information_content=STATE.info_content,
+                       model_delta=cmp_.confidence_delta)
+        entry = {**rec.to_dict(), **cmp_.to_dict(), "annotation": ann.to_dict()}
+        STATE.mutation_log.append({
+            "mutation_class": rec.mutation_class, "notation": rec.hgvs_like(),
+            "consequence": rec.consequence,
+            "confidence_delta": cmp_.confidence_delta, "class_flip": cmp_.class_flip})
+        return jsonify({"ok": True, **entry,
+                        "protein_before": translate_seq(rec.original, frame),
+                        "protein_after": translate_seq(rec.mutated, frame)})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/scan")
+def scan():
+    try:
+        STATE.ensure()
+        seq = (request.get_json(force=True) or {}).get("sequence", "").upper()
+        res = STATE.robust.positional_scan(seq)
+        res["constraint_agreement"] = STATE.robust.constraint_agreement(
+            res["profile"], STATE.info_content)
+        res["information_content"] = STATE.info_content[:len(seq)]
+        return jsonify({"ok": True, **res})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/tolerance")
+def tolerance():
+    try:
+        STATE.ensure()
+        b = request.get_json(force=True) or {}
+        res = STATE.robust.mutation_tolerance(
+            b.get("sequence", "").upper(),
+            n_trials=int(b.get("trials", 80)),
+            rate=float(b.get("rate", 0.02)))
+        return jsonify({"ok": True, **res})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/dose")
+def dose():
+    try:
+        STATE.ensure()
+        b = request.get_json(silent=True) or {}
+        n = int(b.get("n_sequences", 80))
+        seqs = [STATE.dataset.sequences[i] for i in STATE.registry.te_idx[:n]]
+        labs = [STATE.dataset.labels[i] for i in STATE.registry.te_idx[:n]]
+        res = STATE.robust.dose_response(seqs, labs, replicates=int(b.get("replicates", 3)),
+                                         floor=float(b.get("floor", 0.70)))
+        return jsonify({"ok": True, **res})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/class-comparison")
+def class_comparison():
+    try:
+        STATE.ensure()
+        n = int((request.get_json(silent=True) or {}).get("n_sequences", 35))
+        seqs = [STATE.dataset.sequences[i] for i in STATE.registry.te_idx[:n]]
+        return jsonify({"ok": True, "rows": STATE.robust.class_comparison(seqs)})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/explain")
+def explain():
+    try:
+        STATE.ensure()
+        seq = (request.get_json(silent=True) or {}).get("sequence")
+        payload: dict[str, Any] = {
+            "importance": STATE.explainer.feature_importance(top=18),
+            "signed": STATE.explainer.signed_weights(top=10),
+        }
+        if seq:
+            payload["attribution"] = STATE.explainer.positional_attribution(seq.upper())
+        return jsonify({"ok": True, **payload})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/counterfactual")
+def counterfactual():
+    try:
+        STATE.ensure()
+        b = request.get_json(force=True) or {}
+        return jsonify({"ok": True, **STATE.explainer.counterfactual(
+            b.get("sequence", "").upper(), max_edits=int(b.get("max_edits", 6)))})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.post("/report")
+def report():
+    try:
+        STATE.ensure()
+        b = request.get_json(silent=True) or {}
+        rep = build_report(
+            dataset_profile=STATE.dataset.profile.to_dict(),
+            model_card=STATE.model.card(),
+            mutations=STATE.mutation_log,
+            robustness=b.get("robustness") or {},
+            explanation={"top_features": STATE.explainer.feature_importance(top=10)},
+            notes=b.get("notes", "Exported from the Genome Sentinel dashboard."))
+        path = save_report(rep, ROOT / "reports")
+        return jsonify({"ok": True, "experiment_id": rep["experiment_id"],
+                        "path": str(path), "markdown": render_markdown(rep),
+                        "report": rep})
+    except Exception as e:
+        return _fail(e)
+
+
+def create_app(data_path: str | Path | None = None, train_on_start: bool = True) -> Flask:
+    app = Flask(__name__,
+                template_folder=str(ROOT / "templates"),
+                static_folder=str(ROOT / "static"))
+    app.config["JSON_SORT_KEYS"] = False
+    app.register_blueprint(api)
+
+    @app.get("/")
+    def index():
+        return render_template("index.html", version=__version__)
+
+    if train_on_start:
+        STATE.load(data_path or DEFAULT_DATA)
+        STATE.train()
+    return app

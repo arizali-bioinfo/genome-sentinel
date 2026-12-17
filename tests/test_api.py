@@ -1,0 +1,77 @@
+import pytest
+from genome_sentinel.api import create_app
+
+
+@pytest.fixture(scope="module")
+def client():
+    app = create_app(train_on_start=True)
+    app.config.update(TESTING=True)
+    with app.test_client() as c:
+        yield c
+
+
+def test_health(client):
+    r = client.get("/api/health").get_json()
+    assert r["ok"] and r["model_ready"]
+
+
+def test_dataset_profile(client):
+    r = client.get("/api/dataset").get_json()
+    assert r["ok"] and r["profile"]["n_records"] == 3190
+    assert len(r["information_content"]) == 60
+
+
+def test_sequences_come_from_the_held_out_split(client):
+    r = client.get("/api/sequences?n=5").get_json()
+    assert r["ok"] and len(r["sequences"]) == 5
+    assert all(len(s["sequence"]) == 60 for s in r["sequences"])
+
+
+def test_predict_returns_a_calibrated_shape(client):
+    seq = client.get("/api/sequences?n=1").get_json()["sequences"][0]["sequence"]
+    r = client.post("/api/predict", json={"sequence": seq}).get_json()
+    assert r["ok"]
+    assert abs(sum(r["probabilities"].values()) - 1.0) < 1e-6
+    assert r["predicted_class"] in r["probabilities"]
+
+
+def test_mutate_returns_record_comparison_and_annotation(client):
+    seq = client.get("/api/sequences?n=1").get_json()["sequences"][0]["sequence"]
+    r = client.post("/api/mutate", json={"sequence": seq,
+                                         "mutation_class": "missense",
+                                         "position": 20}).get_json()
+    assert r["ok"]
+    assert r["mutated"] != r["original"]
+    assert r["annotation"]["proxy_score"] >= 0
+    assert "class_flip" in r
+
+
+def test_mutate_reports_failure_without_crashing(client):
+    r = client.post("/api/mutate", json={"sequence": "ACGT" * 15,
+                                         "mutation_class": "not_a_real_class"}).get_json()
+    assert r["ok"] is False and "Unknown" in r["error"]
+
+
+def test_scan_endpoint(client):
+    seq = client.get("/api/sequences?n=1").get_json()["sequences"][0]["sequence"]
+    r = client.post("/api/scan", json={"sequence": seq}).get_json()
+    assert r["ok"] and len(r["profile"]) == 60
+    assert "constraint_agreement" in r
+
+
+def test_counterfactual_endpoint(client):
+    seq = client.get("/api/sequences?n=1").get_json()["sequences"][0]["sequence"]
+    r = client.post("/api/counterfactual", json={"sequence": seq, "max_edits": 2}).get_json()
+    assert r["ok"] and len(r["steps"]) <= 2
+
+
+def test_report_endpoint_writes_a_record(client):
+    r = client.post("/api/report", json={}).get_json()
+    assert r["ok"] and r["experiment_id"].startswith("GS-")
+    assert "# Genome Sentinel experiment" in r["markdown"]
+
+
+def test_upload_rejects_a_single_class_dataset(client):
+    text = "sequence,label\n" + "\n".join("ACGTACGTACGTACGTACGT,ONLY" for _ in range(30))
+    r = client.post("/api/dataset/upload", json={"text": text}).get_json()
+    assert r["ok"] is False
