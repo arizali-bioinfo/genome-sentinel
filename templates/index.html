@@ -157,12 +157,36 @@
 <section class="comp" id="c4">
   <div class="chead" data-n="04"></div>
   <div class="card">
-    <div class="row" style="margin-bottom:14px">
+    <h3>Where the sequence comes from</h3>
+    <p class="sub">Audit a held-out benchmark sequence, or fetch a real gene from the NCBI Nucleotide database and audit that instead.</p>
+    <div class="row" style="margin-bottom:12px">
+      <div class="narrow"><button class="btn ghost on" id="srcBench">Benchmark sequences</button></div>
+      <div class="narrow"><button class="btn ghost" id="srcNcbi">Fetch from NCBI</button></div>
+    </div>
+    <div id="ncbiPane" class="hidden">
+      <div class="row" style="margin-bottom:10px">
+        <div style="flex:2"><label class="fld">Accession number or gene name</label>
+          <input type="text" id="ncbiQuery" placeholder="NM_000518  ·  or  ·  BRCA1 human mRNA"></div>
+        <div class="narrow"><button class="btn violet" id="ncbiGo">Fetch</button></div>
+      </div>
+      <label class="fld">Or pick a well-studied gene</label>
+      <select id="ncbiPreset"></select>
+      <div id="ncbiOut"></div>
+      <div class="note violet"><b>Why this is a test subject, not training data.</b> NCBI returns the sequence
+        without a class label, so it cannot be learned from. The record is cut into windows of the length the
+        model was trained on, and each window is put in front of the frozen classifier exactly like a benchmark
+        sequence. This is the dataset-agnostic claim being exercised on real data.</div>
+    </div>
+    <div class="row" id="benchPane" style="margin-bottom:14px">
       <div style="flex:2"><label class="fld">Sequence under test (held-out, never seen in training)</label><select id="seqpick"></select></div>
       <div><label class="fld">Reading frame</label><select id="frame">
         <option value="0">Frame 1</option><option value="1">Frame 2</option><option value="2">Frame 3</option></select></div>
       <div class="narrow"><button class="btn ghost" id="resetseq">Reset</button></div>
     </div>
+  </div>
+  <div class="card">
+    <h3 id="seqTitle">The sequence under test</h3>
+    <p class="sub" id="seqOrigin">A held-out sequence from the benchmark dataset.</p>
     <div class="seqbox">
       <div id="ruler" class="ruler"></div>
       <div id="seqview" class="seq"></div>

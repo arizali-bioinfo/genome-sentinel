@@ -1,3 +1,4 @@
+# Render.com deployment (free tier).
 services:
   - type: web
     name: genome-sentinel

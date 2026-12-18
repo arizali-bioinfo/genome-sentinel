@@ -287,3 +287,4 @@ svg{display:block;width:100%;height:auto}
   .g2,.g3,.g23,.g32,.trust{grid-template-columns:1fr}
   .lbr{grid-template-columns:24px 1fr 90px}.lbr .tr{display:none}
 }
+.btn.ghost.on{border-color:var(--cyan);color:#fff;background:var(--cyan)}

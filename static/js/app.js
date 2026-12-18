@@ -276,13 +276,20 @@ async function loadSequences(){
 }
 
 /* ================================ 4 · MUTATION ================================ */
-async function selectSeq(i){
-  S.cur=S.seqs[i];S.base=S.cur.sequence;S.work=S.base;S.edits=new Set();S.ins=new Set();S.last=null;
+async function useSequence(seq,title,origin){
+  S.base=seq;S.work=seq;S.edits=new Set();S.ins=new Set();S.last=null;
+  el('seqTitle').textContent=title;el('seqOrigin').innerHTML=origin;
   S.baseline=await api('/predict',{sequence:S.base,frame:S.frame});
   el('mutinfo').innerHTML='';
   el('driftlist').innerHTML='<div class="empty">Apply a mutation to see which features moved.</div>';
   ['tolerance','scan','cf'].forEach(k=>delete S.res[k]);
+  el('mpos').max=seq.length;
   renderAnnot();await refresh();
+}
+async function selectSeq(i){
+  S.cur=S.seqs[i];
+  await useSequence(S.cur.sequence,`Benchmark sequence ${S.cur.id}`,
+    `Held out from training · true class <b>${esc(S.cur.label)}</b> · ${S.cur.sequence.length} bases.`);
 }
 function verdictHTML(lab,p,flip){
   return `<div class="lab">${lab}</div><div class="cls">${p.predicted_class}${flip?'<span class="flipb">FLIPPED</span>':''}</div>`+
@@ -557,6 +564,51 @@ async function runAll(){
 }
 ONOPEN[9]=renderVerdict;
 
+
+/* =========================== NCBI RETRIEVAL (component 4) =========================== */
+async function loadPresets(){
+  try{
+    const r=await api('/fetch/presets');
+    el('ncbiPreset').innerHTML='<option value="">— choose a gene —</option>'+
+      r.presets.map(p=>`<option value="${p.accession}" title="${esc(p.why)}">${esc(p.label)} · ${p.accession}</option>`).join('');
+    S.presets=r.presets;
+  }catch(e){ /* presets are optional */ }
+}
+function showSource(which){
+  const n=which==='ncbi';
+  el('ncbiPane').classList.toggle('hidden',!n);
+  el('benchPane').classList.toggle('hidden',n);
+  el('srcNcbi').classList.toggle('on',n);el('srcBench').classList.toggle('on',!n);
+}
+async function ncbiFetch(){
+  const q=el('ncbiQuery').value.trim()||el('ncbiPreset').value;
+  if(!q){ el('ncbiOut').innerHTML='<div class="note coral">Type an accession or pick a gene first.</div>'; return; }
+  busy(el('ncbiOut'),`asking NCBI for ${esc(q)}…`);
+  try{
+    const r=await api('/fetch',{query:q});
+    S.fetched=r;
+    const rec=r.record,pre=(S.presets||[]).find(p=>p.accession.split('.')[0]===rec.accession.split('.')[0]);
+    el('ncbiOut').innerHTML=`<div class="stats" style="margin:12px 0">
+       ${tile('c3',esc(rec.accession),'accession')}${tile('',rec.length.toLocaleString(),'bases retrieved')}
+       ${tile('c6',r.n_windows.toLocaleString(),`windows of ${r.window_size} bases`)}</div>
+      <div class="note"><b>${esc(rec.description)}</b><br>Retrieved live from ${esc(rec.source)}.
+        ${rec.truncated?' Only the first 100,000 bases were taken.':''}
+        ${pre?'<br>'+esc(pre.why):''}</div>
+      <div class="row" style="margin-top:12px">
+        <div><label class="fld">Window to audit · bases <b id="winlab">1–${r.window_size}</b></label>
+          <input type="range" id="winpick" min="0" max="${Math.min(r.windows.length,400)-1}" step="1" value="0"></div>
+        <div class="narrow"><button class="btn" id="winload">Load this window</button></div>
+      </div>`;
+    el('winpick').oninput=e=>{const w=r.windows[+e.target.value];el('winlab').textContent=`${w.start}–${w.end}`;};
+    el('winload').onclick=()=>{
+      const w=r.windows[+el('winpick').value];
+      useSequence(w.sequence,`${rec.accession} · bases ${w.start}–${w.end}`,
+        `Real record from NCBI · ${esc(rec.description)} · no class label, so this is a test subject rather than training data.`)
+        .catch(e=>oops(el('ncbiOut'),e));
+    };
+  }catch(e){ oops(el('ncbiOut'),e); }
+}
+
 /* ================================ EVENTS ================================ */
 function wire(){
   el('k').oninput=e=>el('klab').textContent=e.target.value;
@@ -564,8 +616,13 @@ function wire(){
   el('retrain').onclick=()=>retrain().catch(e=>setLive('error: '+esc(e.message),false));
   el('kplay').onclick=playWindow;
   el('seqpick').onchange=e=>selectSeq(+e.target.value);
+  el('srcBench').onclick=()=>showSource('bench');
+  el('srcNcbi').onclick=()=>{showSource('ncbi');if(!S.presets) loadPresets();};
+  el('ncbiGo').onclick=ncbiFetch;
+  el('ncbiQuery').onkeydown=e=>{if(e.key==='Enter') ncbiFetch();};
+  el('ncbiPreset').onchange=e=>{if(e.target.value){el('ncbiQuery').value='';ncbiFetch();}};
   el('frame').onchange=e=>{S.frame=+e.target.value;refresh();};
-  el('resetseq').onclick=()=>selectSeq(+el('seqpick').value);
+  el('resetseq').onclick=()=>useSequence(S.base,el('seqTitle').textContent,el('seqOrigin').innerHTML);
   el('seqview').onclick=async e=>{const d=e.target.closest('.base');if(!d) return;
     const i=+d.dataset.i,cur=BASES.indexOf(S.work[i]),nb=BASES[(cur+1)%4];
     S.work=S.work.slice(0,i)+nb+S.work.slice(i+1);S.edits.add(i);await refresh();};

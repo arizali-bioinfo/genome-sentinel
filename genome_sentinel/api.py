@@ -11,6 +11,7 @@ from flask import Blueprint, Flask, jsonify, render_template, request
 from . import __version__
 from .annotation import CASE_STUDIES, annotate, positional_information_content
 from .explain import Explainer
+from .fetch import FetchError, PRESETS, fetch as ncbi_fetch, windows as seq_windows
 from .ingestion import Dataset, load_dataset
 from .models import ModelRegistry
 from .mutations import MUTATION_CLASSES, MutationEngine, translate_seq
@@ -163,6 +164,31 @@ def sequences():
     try:
         return jsonify({"ok": True, "sequences": STATE.test_sequences(
             int(request.args.get("n", 60)))})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.get("/fetch/presets")
+def fetch_presets():
+    return jsonify({"ok": True, "presets": PRESETS})
+
+
+@api.post("/fetch")
+def fetch_record():
+    """Retrieve a real record from NCBI and cut it into model-length windows."""
+    try:
+        STATE.ensure()
+        b = request.get_json(force=True) or {}
+        rec = ncbi_fetch(b.get("query", ""))
+        size = int(STATE.dataset.profile.length_median or
+                   len(STATE.dataset.sequences[0]))
+        step = int(b.get("step") or size)
+        wins = seq_windows(rec.sequence, size, step)
+        return jsonify({"ok": True, "record": rec.to_dict(),
+                        "window_size": size, "step": step,
+                        "n_windows": len(wins), "windows": wins[:400]})
+    except FetchError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         return _fail(e)
 

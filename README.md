@@ -17,6 +17,8 @@ pip install -r requirements.txt
 python run.py                      # dashboard at http://127.0.0.1:5000
 ```
 
+**Source code:** <https://github.com/arizali-bioinfo/genome-sentinel>
+
 ---
 
 ## What it found on the real benchmark
@@ -224,3 +226,32 @@ that the notation style follows loosely.
 ## Licence
 
 MIT, for academic and research use.
+
+---
+
+## Deploying the dashboard
+
+The repository ships with `wsgi.py` and `render.yaml`, so the Flask app can be
+hosted without changes:
+
+```bash
+gunicorn wsgi:app --workers 1 --threads 4 --timeout 180
+```
+
+On Render, connect the repository and accept the settings in `render.yaml`. The
+model is trained once when the worker boots, which takes a few seconds, and is
+then frozen for the life of the process, exactly as it is locally.
+
+---
+
+## Auditing a real gene
+
+Component 4 can retrieve a record live from the NCBI Nucleotide database
+(E-utilities) by accession number or gene name, and cut it into windows of the
+length the classifier was trained on. Each window is then classified and
+mutated exactly like a benchmark sequence.
+
+A retrieved record carries no class label, so it is a test subject rather than
+training data — which is the point: it exercises the dataset-agnostic claim on
+real sequence. This is the only part of the framework that needs an internet
+connection; everything else runs offline.
