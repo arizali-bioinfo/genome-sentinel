@@ -15,6 +15,16 @@ def test_health(client):
     assert r["ok"] and r["model_ready"]
 
 
+def test_model_snapshot_does_not_retrain(client):
+    """The dashboard's first paint must read the frozen model, not fit a new one."""
+    first = client.get("/api/model").get_json()
+    assert first["ok"] is True
+    assert first["card"]["features"]["n_features"] == 502
+    second = client.get("/api/model").get_json()
+    assert second["card"]["test_metrics"] == first["card"]["test_metrics"]
+    assert second["selected"] == first["selected"]
+
+
 def test_dataset_profile(client):
     r = client.get("/api/dataset").get_json()
     assert r["ok"] and r["profile"]["n_records"] == 3190

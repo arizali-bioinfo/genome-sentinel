@@ -263,6 +263,18 @@ function renderModel(d){
     · ${d.card.features.n_features} features · accuracy ${pct(t.accuracy)}`);
   S.res={};renderAnatomy();
 }
+async function showModel(){
+  /* First paint: read the frozen model instead of training one. */
+  setLive('<span class="spin"></span> loading the frozen model\u2026',false);
+  busy(el('leader'),'loading the frozen model\u2026');
+  try{
+    const d=await api('/model');
+    el('k').value=d.config.k;
+    el('positional').value=d.config.positional?'1':'0';
+    el('fast').value=d.config.fast?'1':'0';
+    renderModel(d);await loadSequences();
+  }catch(e){await retrain();}
+}
 async function retrain(){
   setLive('<span class="spin"></span> rebuilding features and training candidates…',false);
   busy(el('leader'),'training candidates…');
@@ -655,7 +667,7 @@ async function boot(){
     el('mclass').innerHTML=Object.entries(mc.classes).map(([k,v])=>`<option value="${k}" title="${esc(v)}">${nice(k)}</option>`).join('');
     el('h-m').textContent=Object.keys(mc.classes).length;
     S.cases=mc.case_studies;
-    await retrain();
+    await showModel();
     el('mclass').value='silent';
   }catch(e){setLive('error: '+esc(e.message),false);}
 }

@@ -76,6 +76,19 @@ class AppState:
                 "card": self.model.card(),
                 "config": self.config}
 
+    def snapshot(self) -> dict | None:
+        """The same payload train() returns, read off the model already fitted.
+
+        The dashboard calls this on first paint so that opening the page does
+        not start a training run on the server.
+        """
+        if self.registry is None or self.model is None:
+            return None
+        return {"comparison": self.registry.comparison_table(),
+                "selected": self.model.name,
+                "card": self.model.card(),
+                "config": self.config}
+
     # --------------------------------------------------------- warm start
     def save_warm(self, path: Path = WARM_CACHE) -> Path:
         """Freeze the fitted registry to disk so a server can skip training."""
@@ -183,6 +196,18 @@ def reset():
             result = STATE.train()
         return jsonify({"ok": True, "profile": profile, **result,
                         "information_content": STATE.info_content})
+    except Exception as e:
+        return _fail(e)
+
+
+@api.get("/model")
+def model_snapshot():
+    """Return the frozen model without retraining. 204 if none is fitted yet."""
+    try:
+        snap = STATE.snapshot()
+        if snap is None:
+            return jsonify({"ok": False, "error": "no model fitted"}), 404
+        return jsonify({"ok": True, **snap})
     except Exception as e:
         return _fail(e)
 
