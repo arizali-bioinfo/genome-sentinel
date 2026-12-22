@@ -1,11 +1,13 @@
 """Flask application: the Genome Sentinel dashboard and its JSON API."""
 from __future__ import annotations
 
+import os
 import threading
 import traceback
 from pathlib import Path
 from typing import Any
 
+import joblib
 from flask import Blueprint, Flask, jsonify, render_template, request
 
 from . import __version__
@@ -23,6 +25,7 @@ _LOCK = threading.Lock()
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA = ROOT / "data" / "splice_junction.csv"
+WARM_CACHE = ROOT / "models" / "warm" / "state.joblib"
 
 
 class AppState:
@@ -72,6 +75,43 @@ class AppState:
                 "selected": self.model.name,
                 "card": self.model.card(),
                 "config": self.config}
+
+    # --------------------------------------------------------- warm start
+    def save_warm(self, path: Path = WARM_CACHE) -> Path:
+        """Freeze the fitted registry to disk so a server can skip training."""
+        if self.registry is None:
+            raise RuntimeError("nothing to save: train first")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump({"version": 1,
+                     "registry": self.registry,
+                     "info_content": self.info_content,
+                     "config": dict(self.config)},
+                    path, compress=3)
+        return path
+
+    def load_warm(self, path: Path = WARM_CACHE) -> bool:
+        """Restore a frozen registry. Returns False if there is nothing usable.
+
+        A cache written by a different library version cannot be unpickled, so
+        any failure here is swallowed and the caller falls back to training.
+        """
+        if not path.exists():
+            return False
+        try:
+            blob = joblib.load(path)
+            reg = blob["registry"]
+            self.dataset = reg.dataset
+            self.registry = reg
+            self.model = reg.best()
+            self.explainer = Explainer(self.model)
+            self.robust = RobustnessEngine(self.model)
+            self.info_content = blob.get("info_content", [])
+            self.config.update(blob.get("config", {}))
+            self.mutation_log.clear()
+            return True
+        except Exception:
+            traceback.print_exc()
+            return False
 
     def ensure(self) -> None:
         if self.model is None:
@@ -355,6 +395,8 @@ def create_app(data_path: str | Path | None = None, train_on_start: bool = True)
         return render_template("index.html", version=__version__)
 
     if train_on_start:
-        STATE.load(data_path or DEFAULT_DATA)
-        STATE.train()
+        warm = os.environ.get("GENOME_SENTINEL_WARM", "1") != "0"
+        if not (warm and data_path is None and STATE.load_warm()):
+            STATE.load(data_path or DEFAULT_DATA)
+            STATE.train()
     return app
