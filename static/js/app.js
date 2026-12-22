@@ -658,6 +658,32 @@ function wire(){
     catch(e){oops(el('profile'),e);setTimeout(()=>api('/dataset').then(d=>renderProfile(d.profile)),3000);}};
   el('revert').onclick=async()=>{busy(el('profile'),'reloading the benchmark…');
     try{await afterNewData(await api('/dataset/reset',{}));}catch(e){oops(el('profile'),e);}};
+  el('labeldemo').onclick=()=>{el('labeldata').value=LABEL_DEMO;};
+  el('labelgo').onclick=()=>runLabel().catch(e=>oops(el('labelout'),e));
+}
+
+/* ---- label unlabelled DNA with the frozen model (nothing is retrained) ---- */
+const LABEL_DEMO='>junction_hidden_at_81\n'+
+  'ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT'+
+  'AAAAATGATTGTATTTCCTTTCCTCTCCAGACTCTGAGGATTCCTGTTCCTGTACATAAA'+
+  'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\n'+
+  '>plain_window\nCCAGCTGCATCACAGGAGGCCAGCGAGCAGGTCTGTTCCAAGGGCCTTCGAGCCAGTCTG';
+
+async function runLabel(){
+  const text=el('labeldata').value.trim();
+  if(!text){el('labelmsg').innerHTML='<span style="color:var(--coral)">Nothing pasted yet.</span>';return;}
+  el('labelmsg').innerHTML='<span class="spin"></span>reading it with the frozen model…';
+  el('labelout').innerHTML='';
+  const d=await api('/label',{text});
+  el('labelmsg').innerHTML='<b>'+d.n_sequences+'</b> sequence'+(d.n_sequences>1?'s':'')+
+    ' labelled by <b>'+nice(d.model)+'</b> over '+d.n_windows+' window'+(d.n_windows>1?'s':'')+
+    ' of '+d.width+' bases. Nothing was retrained.';
+  el('labelout').innerHTML='<div class="scroll"><table><thead><tr><th>sequence</th><th>length</th>'+
+    '<th>call</th><th>confidence</th><th>where</th></tr></thead><tbody>'+
+    d.results.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.length+'</td>'+
+      '<td><b>'+esc(r.label)+'</b></td><td>'+(r.confidence*100).toFixed(1)+'%</td>'+
+      '<td>'+(r.windows>1?('bases '+r.window_start+'–'+r.window_end):'whole sequence')+
+      '</td></tr>').join('')+'</tbody></table></div>';
 }
 async function boot(){
   buildChrome();wire();go(0);

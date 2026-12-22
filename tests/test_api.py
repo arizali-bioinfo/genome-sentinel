@@ -85,3 +85,24 @@ def test_upload_rejects_a_single_class_dataset(client):
     text = "sequence,label\n" + "\n".join("ACGTACGTACGTACGTACGT,ONLY" for _ in range(30))
     r = client.post("/api/dataset/upload", json={"text": text}).get_json()
     assert r["ok"] is False
+
+
+def test_label_endpoint_uses_frozen_model(client):
+    """Unlabelled DNA is labelled without retraining, and long input is windowed."""
+    before = client.get("/api/model").get_json()
+    seq = "AAAAATGATTGTATTTCCTTTCCTCTCCAGACTCTGAGGATTCCTGTTCCTGTACATAAA"
+    one = client.post("/api/label", json={"text": ">a\n" + seq}).get_json()
+    assert one["ok"] is True
+    assert one["n_sequences"] == 1 and one["results"][0]["windows"] == 1
+    assert one["results"][0]["label"] in {"EI", "IE", "N"}
+
+    long_seq = "ACGT" * 20 + seq + "T" * 80
+    many = client.post("/api/label", json={"text": ">long\n" + long_seq}).get_json()
+    assert many["results"][0]["windows"] > 1
+    assert many["results"][0]["window_start"] == 81   # the junction window is found
+
+    short = client.post("/api/label", json={"text": "ACGT"}).get_json()
+    assert short["ok"] is False and "60" in short["error"]
+
+    after = client.get("/api/model").get_json()
+    assert after["card"]["test_metrics"] == before["card"]["test_metrics"]

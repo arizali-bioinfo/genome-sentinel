@@ -102,6 +102,19 @@
         before you point it at your own data.</div>
     </div>
   </div>
+
+  <div class="card" style="margin-top:14px"><h3>Or just label it with the frozen model</h3>
+    <p class="sub">Unlabelled DNA, FASTA or one sequence per line. Nothing is retrained: the model you see in the
+      top bar does the reading. A sequence longer than the trained window is cut into windows and every window is
+      scored, so the answer also says <em>where</em> the model thinks the junction sits.</p>
+    <textarea id="labeldata" spellcheck="false" placeholder="&gt;my_sequence&#10;ACGTACGTGGTAAGCCTTGACCAGGACTTACCAGGTCTGTTCCAAGGGCCTTCGAGCCAG&#10;&#10;or paste one sequence per line"></textarea>
+    <div class="row" style="margin-top:12px">
+      <div class="narrow"><button class="btn" id="labelgo">Label it</button></div>
+      <div class="narrow"><button class="btn ghost" id="labeldemo">Use an example</button></div>
+    </div>
+    <div id="labelmsg" class="sub" style="margin-top:10px"></div>
+    <div id="labelout"></div>
+  </div>
 </section>
 
 <!-- 2 · FEATURES -->

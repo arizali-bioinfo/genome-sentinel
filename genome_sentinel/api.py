@@ -77,6 +77,17 @@ class AppState:
                 "card": self.model.card(),
                 "config": self.config}
 
+    def background_class(self) -> str | None:
+        """The majority class of the loaded dataset, treated as "nothing here".
+
+        Used when labelling a long sequence: a window that calls a junction is
+        more interesting than one that calls background, so it wins the record.
+        """
+        if self.dataset is None:
+            return None
+        counts = self.dataset.profile.class_counts
+        return max(counts, key=counts.get) if counts else None
+
     def snapshot(self) -> dict | None:
         """The same payload train() returns, read off the model already fitted.
 
@@ -185,6 +196,111 @@ def upload():
             result = STATE.train()
         return jsonify({"ok": True, "profile": profile, **result,
                         "information_content": STATE.info_content})
+    except Exception as e:
+        return _fail(e)
+
+
+def _parse_unlabelled(text: str) -> list[tuple[str, str]]:
+    """Read FASTA, or one bare sequence per line, into (name, sequence) pairs.
+
+    No labels are expected here: this is the input a user has when they want the
+    frozen model to do the labelling.
+    """
+    records: list[tuple[str, str]] = []
+    name, buf = "", []
+    for raw in text.replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if buf:
+                records.append((name or "sequence %d" % (len(records) + 1), "".join(buf)))
+                buf = []
+            name = line[1:].strip() or ""
+        elif set(line.upper()) <= set("ACGTUNRYKMSWBDHV"):
+            buf.append(line.upper())
+        else:
+            raise ValueError("Line is not a sequence or a FASTA header: %r" % line[:40])
+    if buf:
+        records.append((name or "sequence %d" % (len(records) + 1), "".join(buf)))
+    if not records:
+        raise ValueError("No sequences found.")
+    return records
+
+
+MAX_WINDOWS = 20000
+
+
+@api.post("/label")
+def label():
+    """Label unlabelled DNA with the frozen model. Nothing is retrained here.
+
+    A sequence of exactly the trained length is scored once. A longer one is cut
+    into windows of that length and every window is scored, so the answer says
+    where in the sequence the model thinks a junction sits.
+    """
+    try:
+        if STATE.model is None:
+            STATE.train()
+        body = request.get_json(force=True) or {}
+        text = (body.get("text") or "").strip()
+        if not text:
+            raise ValueError("No sequences supplied.")
+        stride = max(1, int(body.get("stride", 1)))
+        records = _parse_unlabelled(text)
+
+        m = STATE.model
+        width = int(m.featurizer.seq_len or len(records[0][1]))
+        windows, owner = [], []
+        for i, (_, seq) in enumerate(records):
+            if len(seq) < width:
+                raise ValueError(
+                    "Sequence %d is %d bases; the frozen model reads %d."
+                    % (i + 1, len(seq), width))
+            starts = range(0, len(seq) - width + 1, stride)
+            for st in starts:
+                windows.append(seq[st:st + width])
+                owner.append((i, st))
+            if len(windows) > MAX_WINDOWS:
+                raise ValueError(
+                    "That is more than %d windows. Raise the stride or send less."
+                    % MAX_WINDOWS)
+
+        probs = m.predict_proba_many(windows)
+        best_for: dict[int, tuple[int, int, float]] = {}
+        for row, (i, st) in enumerate(owner):
+            j = int(probs[row].argmax())
+            p = float(probs[row][j])
+            cur = best_for.get(i)
+            # the most confident non-background call wins; if every window is
+            # background, the most confident background window stands.
+            interesting = m.classes[j] != STATE.background_class()
+            score = p + (1.0 if interesting else 0.0)
+            if cur is None or score > cur[2]:
+                best_for[i] = (st, j, score)
+
+        out = []
+        for i, (name, seq) in enumerate(records):
+            st, j, score = best_for[i]
+            row = probs[[r for r, o in enumerate(owner) if o == (i, st)][0]]
+            out.append({
+                "name": name,
+                "length": len(seq),
+                "windows": sum(1 for o in owner if o[0] == i),
+                "label": m.classes[j],
+                "confidence": round(float(row[j]), 4),
+                "window_start": st + 1,
+                "window_end": st + width,
+                "probabilities": {c: round(float(v), 4)
+                                  for c, v in zip(m.classes, row)},
+            })
+
+        counts: dict[str, int] = {}
+        for r in out:
+            counts[r["label"]] = counts.get(r["label"], 0) + 1
+        return jsonify({"ok": True, "model": m.name, "width": width,
+                        "n_sequences": len(out), "n_windows": len(windows),
+                        "stride": stride, "counts": counts, "results": out})
     except Exception as e:
         return _fail(e)
 
