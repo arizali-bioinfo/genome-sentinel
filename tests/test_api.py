@@ -135,3 +135,20 @@ def test_label_output_can_be_ingested_as_a_dataset(client):
     assert back["ok"] is True
     assert back["profile"]["n_records"] == len(picked)
     assert set(back["profile"]["classes"]) <= {"EI", "IE", "N"}
+
+
+def test_reset_restores_the_frozen_model_without_refitting(client):
+    """Going back to the benchmark returns the identical model, from the cache."""
+    # start from a known state: whatever ran before may have left another model
+    before = client.post("/api/dataset/reset").get_json()["card"]
+    seq = [">s%d |%s\n%s" % (i, lab, base * 60)
+           for i, (lab, base) in enumerate(
+               [("EI", "A"), ("IE", "C"), ("N", "G")] * 10)]
+    client.post("/api/dataset/upload",
+                json={"text": "\n".join(seq), "name": "throwaway"})
+
+    back = client.post("/api/dataset/reset").get_json()
+    assert back["ok"] is True
+    assert back["profile"]["n_records"] == 3190          # the benchmark is back
+    assert back["card"]["test_metrics"] == before["test_metrics"]
+    assert back["card"]["model"] == before["model"]

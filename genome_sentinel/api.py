@@ -308,8 +308,21 @@ def label():
 
 @api.post("/dataset/reset")
 def reset():
+    """Go back to the benchmark model.
+
+    The warm cache holds the registry that was fitted on the benchmark, so
+    restoring it returns the identical frozen model without refitting. Only a
+    missing or unreadable cache falls back to a full training run.
+    """
     try:
         with _LOCK:
+            if STATE.load_warm():
+                result = STATE.snapshot()
+                if result is not None:
+                    return jsonify({"ok": True,
+                                    "profile": STATE.dataset.profile.to_dict(),
+                                    **result,
+                                    "information_content": STATE.info_content})
             profile = STATE.load(DEFAULT_DATA)
             result = STATE.train()
         return jsonify({"ok": True, "profile": profile, **result,
