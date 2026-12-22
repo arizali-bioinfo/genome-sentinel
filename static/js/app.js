@@ -627,7 +627,7 @@ function wire(){
   el('floor').oninput=e=>el('florlab').textContent=e.target.value;
   el('retrain').onclick=()=>retrain().catch(e=>setLive('error: '+esc(e.message),false));
   el('kplay').onclick=playWindow;
-  el('seqpick').onchange=e=>selectSeq(+e.target.value);
+  el('seqpick').onchange=e=>{if(e.target.value!=='own') selectSeq(+e.target.value);};
   el('srcBench').onclick=()=>showSource('bench');
   el('srcNcbi').onclick=()=>{showSource('ncbi');if(!S.presets) loadPresets();};
   el('ncbiGo').onclick=ncbiFetch;
@@ -679,11 +679,12 @@ async function runLabel(){
     ' labelled by <b>'+nice(d.model)+'</b> over '+d.n_windows+' window'+(d.n_windows>1?'s':'')+
     ' of '+d.width+' bases. Nothing was retrained.';
   el('labelout').innerHTML='<div class="scroll"><table><thead><tr><th>sequence</th><th>length</th>'+
-    '<th>call</th><th>confidence</th><th>where</th></tr></thead><tbody>'+
-    d.results.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.length+'</td>'+
+    '<th>call</th><th>confidence</th><th>where</th><th></th></tr></thead><tbody>'+
+    d.results.map((r,i)=>'<tr><td>'+esc(r.name)+'</td><td>'+r.length+'</td>'+
       '<td><b>'+esc(r.label)+'</b></td><td>'+(r.confidence*100).toFixed(1)+'%</td>'+
       '<td>'+(r.windows>1?('bases '+r.window_start+'–'+r.window_end):'whole sequence')+
-      '</td></tr>').join('')+'</tbody></table></div>'+
+      '</td><td><button class="btn ghost" data-audit="'+i+'">Audit it \u2192</button></td>'+
+      '</tr>').join('')+'</tbody></table></div>'+
     '<div class="row" style="margin-top:12px">'+
       '<div class="narrow"><button class="btn" id="labelsend">Use this as a dataset</button></div>'+
       '<div class="narrow"><button class="btn ghost" id="labelcopy">Copy the labelled FASTA</button></div>'+
@@ -698,6 +699,24 @@ async function runLabel(){
       'so anything trained on them inherits its mistakes.';
     el('userdata').scrollIntoView({behavior:'smooth',block:'center'});
   };
+  // send one scored window into phase 2. Nothing is retrained: this is the same
+  // path a fetched NCBI window takes - only the sequence under test changes.
+  el('labelout').querySelectorAll('[data-audit]').forEach(b=>{
+    b.onclick=async()=>{
+      const r=d.results[+b.dataset.audit];
+      go(4);
+      // the picker lists benchmark sequences; say plainly that this is not one
+      const pick=el('seqpick');
+      if(!pick.querySelector('[value="own"]'))
+        pick.insertAdjacentHTML('afterbegin','<option value="own">your labelled sequence</option>');
+      pick.value='own';
+      await useSequence(r.window_sequence,'Labelled sequence '+r.name,
+        'Your own sequence, labelled <b>'+esc(r.label)+'</b> by the frozen model at '+
+        (r.confidence*100).toFixed(1)+'% confidence'+
+        (r.windows>1?(' (bases '+r.window_start+'–'+r.window_end+' of '+r.length+')'):'')+
+        '. Never seen in training.');
+    };
+  });
   el('labelcopy').onclick=async()=>{
     try{await navigator.clipboard.writeText(fasta);el('labelhand').textContent='Copied.';}
     catch(e){el('labeldata').value=fasta;el('labelhand').textContent='Clipboard blocked; the labelled FASTA is in the box above instead.';}
