@@ -106,3 +106,32 @@ def test_label_endpoint_uses_frozen_model(client):
 
     after = client.get("/api/model").get_json()
     assert after["card"]["test_metrics"] == before["card"]["test_metrics"]
+
+
+def test_label_output_can_be_ingested_as_a_dataset(client):
+    """The labelled windows read back as a labelled dataset, no hand-editing."""
+    import csv as _csv
+    with open("data/splice_junction.csv") as fh:
+        rows = [r for r in _csv.DictReader(fh)
+                if set(r["sequence"].upper()) <= set("ACGT")]
+    by = {}
+    for r in rows:
+        by.setdefault(r["label"], []).append(r)
+    picked = [by[k][i] for k in by for i in range(10)]
+    text = "\n".join(">seq_%d\n%s" % (i, r["sequence"].upper())
+                     for i, r in enumerate(picked))
+
+    labelled = client.post("/api/label", json={"text": text}).get_json()
+    assert labelled["ok"] is True
+    handoff = "\n".join(
+        ">%s |%s\n%s" % (r["name"], r["label"], r["window_sequence"])
+        for r in labelled["results"])
+    # every window is exactly the width the model reads
+    assert all(len(r["window_sequence"]) == labelled["width"]
+               for r in labelled["results"])
+
+    back = client.post("/api/dataset/upload",
+                       json={"text": handoff, "name": "labelled by the model"}).get_json()
+    assert back["ok"] is True
+    assert back["profile"]["n_records"] == len(picked)
+    assert set(back["profile"]["classes"]) <= {"EI", "IE", "N"}

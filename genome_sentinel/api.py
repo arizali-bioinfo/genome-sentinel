@@ -289,6 +289,7 @@ def label():
                 "windows": sum(1 for o in owner if o[0] == i),
                 "label": m.classes[j],
                 "confidence": round(float(row[j]), 4),
+                "window_sequence": seq[st:st + width],
                 "window_start": st + 1,
                 "window_end": st + width,
                 "probabilities": {c: round(float(v), 4)

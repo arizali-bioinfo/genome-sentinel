@@ -683,7 +683,25 @@ async function runLabel(){
     d.results.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.length+'</td>'+
       '<td><b>'+esc(r.label)+'</b></td><td>'+(r.confidence*100).toFixed(1)+'%</td>'+
       '<td>'+(r.windows>1?('bases '+r.window_start+'–'+r.window_end):'whole sequence')+
-      '</td></tr>').join('')+'</tbody></table></div>';
+      '</td></tr>').join('')+'</tbody></table></div>'+
+    '<div class="row" style="margin-top:12px">'+
+      '<div class="narrow"><button class="btn" id="labelsend">Use this as a dataset</button></div>'+
+      '<div class="narrow"><button class="btn ghost" id="labelcopy">Copy the labelled FASTA</button></div>'+
+    '</div><div id="labelhand" class="sub" style="margin-top:8px"></div>';
+  // the model read 60-base windows, so those windows - not the long input -
+  // are what carries a label forward into the ingestion box.
+  const fasta=d.results.map(r=>'>'+r.name.split(/\s+/)[0]+' |'+r.label+'\n'+r.window_sequence).join('\n');
+  el('labelsend').onclick=()=>{
+    el('userdata').value=fasta;
+    el('labelhand').innerHTML='Put into the box above as <b>'+d.n_sequences+'</b> labelled record'+
+      (d.n_sequences>1?'s':'')+'. These labels are the model\u2019s own predictions, not ground truth, '+
+      'so anything trained on them inherits its mistakes.';
+    el('userdata').scrollIntoView({behavior:'smooth',block:'center'});
+  };
+  el('labelcopy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(fasta);el('labelhand').textContent='Copied.';}
+    catch(e){el('labeldata').value=fasta;el('labelhand').textContent='Clipboard blocked; the labelled FASTA is in the box above instead.';}
+  };
 }
 async function boot(){
   buildChrome();wire();go(0);
