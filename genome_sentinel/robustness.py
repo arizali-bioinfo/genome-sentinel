@@ -55,14 +55,19 @@ class RobustnessEngine:
         c0, _, probs0 = m.predict_seq(seq)
         i0 = m.classes.index(c0)
         p0 = float(probs0[i0])
-        stable = flips = 0
-        deltas = []
+        n_mut = max(1, int(round(len(seq) * rate)))
+        muts = []
         for t in range(n_trials):
             self.engine.reseed(1000 + t)
-            n_mut = max(1, int(round(len(seq) * rate)))
-            mut = self.engine.random_load(seq, n_mut)
-            c1, _, probs1 = m.predict_seq(mut)
-            d = p0 - float(probs1[i0])
+            muts.append(self.engine.random_load(seq, n_mut))
+        # One featurise-and-predict pass over every trial. Scoring them one at
+        # a time gives identical numbers but costs far more on a small server.
+        probs = m.predict_proba_many(muts)
+        stable = flips = 0
+        deltas = []
+        for row in probs:
+            c1 = m.classes[int(np.argmax(row))]
+            d = p0 - float(row[i0])
             deltas.append(abs(d))
             if c1 != c0:
                 flips += 1
@@ -78,16 +83,45 @@ class RobustnessEngine:
             "baseline_class": c0, "baseline_prob": p0,
         }
 
+    def _scan_profile(self, seq: str, i0: int, base_prob: float) -> list[float]:
+        """Mean |Delta p| per position, scored in a single batched pass.
+
+        Substituting every position with each alternative base gives 3n
+        variants. They are built first and predicted together, which is the
+        same arithmetic as scoring them one by one but one pass through the
+        featuriser instead of 3n of them.
+        """
+        symbols = self.engine.symbols
+        variants: list[str] = []
+        counts: list[int] = []
+        for i, ref in enumerate(seq):
+            if ref not in symbols:
+                counts.append(0)
+                continue
+            alts = [b for b in symbols if b != ref]
+            variants.extend(self.engine._substitute(seq, i, b) for b in alts)
+            counts.append(len(alts))
+        if not variants:
+            return [0.0] * len(seq)
+        probs = self.model.predict_proba_many(variants)[:, i0]
+        profile: list[float] = []
+        cursor = 0
+        for n in counts:
+            if not n:
+                profile.append(0.0)
+                continue
+            chunk = probs[cursor:cursor + n]
+            cursor += n
+            profile.append(float(np.abs(chunk - base_prob).mean()))
+        return profile
+
     # ------------------------------------------------------ positional scan
     def positional_scan(self, seq: str) -> dict:
         m = self.model
         c0, _, probs0 = m.predict_seq(seq)
         i0 = m.classes.index(c0)
 
-        def f(s: str) -> float:
-            return float(m.predict_proba_seq(s)[i0])
-
-        profile = self.engine.scan_positions(seq, f)
+        profile = self._scan_profile(seq, i0, float(probs0[i0]))
         order = list(np.argsort(profile)[::-1])
         return {
             "profile": [float(x) for x in profile],
@@ -158,20 +192,30 @@ class RobustnessEngine:
         m = self.model
         classes = list(classes or MUTATION_CLASSES)
         rows = []
+        # The originals never change across classes, so they are scored once.
+        base_probs = m.predict_proba_many(list(sequences))
+        base_idx = [int(i) for i in base_probs.argmax(axis=1)]
+        base_cls = [m.classes[i] for i in base_idx]
         for ci, cls in enumerate(classes):
-            flips = attempted = 0
-            deltas = []
+            mutants: list[str] = []
+            kept: list[int] = []
             for si, s in enumerate(sequences):
                 self.engine.reseed(7000 + ci * 97 + si)
                 pos = self.engine.rng.randrange(max(1, len(s) - 10))
                 rec = self.engine.apply(s, cls, position=pos, frame=frame)
                 if rec.failed:
                     continue
-                c0, _, probs0 = m.predict_seq(s)
-                i0 = m.classes.index(c0)
-                c1, _, probs1 = m.predict_seq(rec.mutated)
-                deltas.append(abs(float(probs0[i0]) - float(probs1[i0])))
-                flips += int(c1 != c0)
+                mutants.append(rec.mutated)
+                kept.append(si)
+            if not mutants:
+                continue
+            mut_probs = m.predict_proba_many(mutants)
+            flips = attempted = 0
+            deltas = []
+            for row, si in zip(mut_probs, kept):
+                i0 = base_idx[si]
+                deltas.append(abs(float(base_probs[si][i0]) - float(row[i0])))
+                flips += int(m.classes[int(np.argmax(row))] != base_cls[si])
                 attempted += 1
             if attempted:
                 rows.append({

@@ -135,24 +135,28 @@ class Explainer:
         cur = seq
         steps = []
         for _ in range(max_edits):
-            best = None
+            # Every single-base candidate for this round is built first and
+            # scored in one pass. Same search, same winner, one trip through
+            # the featuriser instead of several hundred.
+            cands = []
+            meta = []
             for i, ref in enumerate(cur):
                 if ref not in "ACGT":
                     continue
                 for b in "ACGT":
                     if b == ref:
                         continue
-                    cand = cur[:i] + b + cur[i + 1:]
-                    p = float(m.predict_proba_seq(cand)[i0])
-                    if best is None or p < best["prob"]:
-                        best = {"position": i + 1, "ref": ref, "alt": b,
-                                "prob": p, "seq": cand}
-            if best is None:
+                    cands.append(cur[:i] + b + cur[i + 1:])
+                    meta.append((i + 1, ref, b))
+            if not cands:
                 break
-            cur = best.pop("seq")
+            scores = m.predict_proba_many(cands)[:, i0]
+            j = int(np.argmin(scores))
+            pos, ref, alt = meta[j]
+            cur = cands[j]
             cls, _, _ = m.predict_seq(cur)
-            best["predicted_class"] = cls
-            steps.append(best)
+            steps.append({"position": pos, "ref": ref, "alt": alt,
+                          "prob": float(scores[j]), "predicted_class": cls})
             if cls != c0:
                 break
         flipped = m.predict_seq(cur)[0] != c0
