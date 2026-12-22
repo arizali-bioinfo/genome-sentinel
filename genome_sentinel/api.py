@@ -1,6 +1,7 @@
 """Flask application: the Genome Sentinel dashboard and its JSON API."""
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import traceback
@@ -408,16 +409,34 @@ def report():
         return _fail(e)
 
 
+def asset_fingerprint(*names: str) -> str:
+    """A short hash of the front-end files.
+
+    It goes on the stylesheet and script tags as a query string, so a browser
+    that cached an older build is forced to fetch the new one instead of
+    running stale JavaScript against a newer API.
+    """
+    h = hashlib.sha1()
+    for name in names:
+        f = ROOT / "static" / name
+        try:
+            h.update(f.read_bytes())
+        except OSError:
+            h.update(name.encode())
+    return h.hexdigest()[:10]
+
+
 def create_app(data_path: str | Path | None = None, train_on_start: bool = True) -> Flask:
     app = Flask(__name__,
                 template_folder=str(ROOT / "templates"),
                 static_folder=str(ROOT / "static"))
     app.config["JSON_SORT_KEYS"] = False
     app.register_blueprint(api)
+    assets = asset_fingerprint("js/app.js", "css/app.css")
 
     @app.get("/")
     def index():
-        return render_template("index.html", version=__version__)
+        return render_template("index.html", version=__version__, assets=assets)
 
     if train_on_start:
         warm = os.environ.get("GENOME_SENTINEL_WARM", "1") != "0"

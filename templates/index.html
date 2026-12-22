@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Genome Sentinel · Minor Project, M.Sc. Bioinformatics, Jamia Millia Islamia</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ assets }}">
 </head><body>
 
 <div class="top"><div class="in">
@@ -320,5 +320,5 @@
 
 <footer><b style="color:var(--ink2)">Genome Sentinel</b> · M.Sc. Bioinformatics minor project · Ariz Ali · Department of Computer Science, Jamia Millia Islamia, New Delhi<br>
 Research and teaching use only. Simulated variants are synthetic; nothing here is suitable for clinical interpretation.</footer>
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}?v={{ assets }}"></script>
 </body></html>
