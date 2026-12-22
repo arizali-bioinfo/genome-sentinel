@@ -692,12 +692,24 @@ async function runLabel(){
   // the model read 60-base windows, so those windows - not the long input -
   // are what carries a label forward into the ingestion box.
   const fasta=d.results.map(r=>'>'+r.name.split(/\s+/)[0]+' |'+r.label+'\n'+r.window_sequence).join('\n');
-  el('labelsend').onclick=()=>{
+  // one press: the labelled windows become the dataset, are featurised and
+  // trained, and the rest of the pipeline follows them. The frozen benchmark
+  // model is replaced here - "Use the benchmark" brings it back from cache.
+  el('labelsend').onclick=async()=>{
     el('userdata').value=fasta;
-    el('labelhand').innerHTML='Put into the box above as <b>'+d.n_sequences+'</b> labelled record'+
-      (d.n_sequences>1?'s':'')+'. These labels are the model\u2019s own predictions, not ground truth, '+
-      'so anything trained on them inherits its mistakes.';
-    el('userdata').scrollIntoView({behavior:'smooth',block:'center'});
+    el('labelhand').innerHTML='<span class="spin"></span>featurising and training on '+
+      d.n_sequences+' labelled record'+(d.n_sequences>1?'s':'')+'\u2026';
+    try{
+      const r=await api('/dataset/upload',{text:fasta,name:'labelled by the frozen model'});
+      await afterNewData(r);
+      el('labelhand').innerHTML='Trained on <b>'+r.profile.n_records+'</b> of your own records. '+
+        'Features and Model are showing them now. These labels are the model\u2019s own '+
+        'predictions, not ground truth, so anything trained on them inherits its mistakes. '+
+        'Press <b>Use the benchmark</b> to put the frozen model back.';
+      go(2);
+    }catch(e){
+      el('labelhand').innerHTML='<span style="color:var(--coral)">'+esc(e.message)+'</span>';
+    }
   };
   // send one scored window into phase 2. Nothing is retrained: this is the same
   // path a fetched NCBI window takes - only the sequence under test changes.
