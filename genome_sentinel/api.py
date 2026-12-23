@@ -114,6 +114,15 @@ class AppState:
                     path, compress=3)
         return path
 
+    def peek_warm_config(self, path: Path = WARM_CACHE) -> dict | None:
+        """The settings the warm cache was built with, or None if unreadable."""
+        if not path.exists():
+            return None
+        try:
+            return dict(joblib.load(path).get("config") or {})
+        except Exception:
+            return None
+
     def load_warm(self, path: Path = WARM_CACHE) -> bool:
         """Restore a frozen registry. Returns False if there is nothing usable.
 
@@ -343,11 +352,40 @@ def model_snapshot():
         return _fail(e)
 
 
+def _is_benchmark_loaded() -> bool:
+    """True when the dataset in memory is the built-in benchmark, unchanged.
+
+    The warm cache holds a registry fitted on the benchmark, so it may only
+    stand in for a training run when that is what is actually loaded.
+    """
+    if STATE.dataset is None or not STATE.dataset.profile.source:
+        return False
+    prof = STATE.dataset.profile
+    same_file = Path(prof.source).name == Path(DEFAULT_DATA).name
+    return same_file and prof.n_records == 3190
+
+
 @api.post("/train")
 def train():
+    """Fit the candidates and pick one.
+
+    A request for the settings the warm cache already holds, on the benchmark
+    dataset, is served from that cache: refitting would spend seconds to arrive
+    at the same frozen model. Any other settings train for real.
+    """
     try:
         body = request.get_json(silent=True) or {}
         with _LOCK:
+            wanted = {"k": body.get("k"), "positional": body.get("positional"),
+                      "fast": body.get("fast")}
+            if _is_benchmark_loaded():
+                cached = STATE.peek_warm_config()
+                if cached is not None and all(
+                        v is None or cached.get(key) == v
+                        for key, v in wanted.items()) and STATE.load_warm():
+                    snap = STATE.snapshot()
+                    if snap is not None:
+                        return jsonify({"ok": True, **snap})
             result = STATE.train(k=body.get("k"), positional=body.get("positional"),
                                  fast=body.get("fast"))
         return jsonify({"ok": True, **result})

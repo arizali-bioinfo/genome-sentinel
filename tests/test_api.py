@@ -152,3 +152,35 @@ def test_reset_restores_the_frozen_model_without_refitting(client):
     assert back["profile"]["n_records"] == 3190          # the benchmark is back
     assert back["card"]["test_metrics"] == before["test_metrics"]
     assert back["card"]["model"] == before["model"]
+
+
+def test_retrain_with_unchanged_settings_uses_the_cache(client):
+    """The same settings on the benchmark return the frozen model, not a refit."""
+    before = client.post("/api/dataset/reset").get_json()["card"]
+    same = client.post("/api/train",
+                       json={"k": 4, "positional": True, "fast": True}).get_json()
+    assert same["ok"] is True
+    assert same["card"]["test_metrics"] == before["test_metrics"]
+    assert same["card"]["features"]["n_features"] == 502
+
+
+def test_retrain_with_changed_settings_really_trains(client):
+    """A different k must rebuild the feature space, never serve the cache."""
+    before = client.post("/api/dataset/reset").get_json()["card"]
+    k3 = client.post("/api/train",
+                     json={"k": 3, "positional": True, "fast": True}).get_json()
+    assert k3["card"]["features"]["n_features"] == 310      # 64 + 240 + 6
+    assert k3["card"]["test_metrics"] != before["test_metrics"]
+    client.post("/api/dataset/reset")
+
+
+def test_cache_is_not_used_for_someone_elses_dataset(client):
+    """A custom dataset must never be answered with the benchmark model."""
+    bench = client.post("/api/dataset/reset").get_json()["card"]
+    rows = [">s%d |%s\n%s" % (i, lab, base * 60)
+            for i, (lab, base) in enumerate([("EI", "A"), ("IE", "C"), ("N", "G")] * 10)]
+    client.post("/api/dataset/upload", json={"text": "\n".join(rows), "name": "mine"})
+    mine = client.post("/api/train",
+                       json={"k": 4, "positional": True, "fast": True}).get_json()
+    assert mine["card"]["test_metrics"] != bench["test_metrics"]
+    client.post("/api/dataset/reset")
